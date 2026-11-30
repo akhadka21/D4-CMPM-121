@@ -4,9 +4,9 @@
 class_name Stage
 extends Node3D
 
-const SKY_TOP := Color("1b2f4a")
-const HORIZON := Color("e0936a")  # dusk; the fog uses it too, so the floor melts into the sky
-const EARTH := Color("3a2f2a")  # warm dark ground beyond the board
+const SKY_TOP := Color("0b1530")  # night over the city, so lit windows stand out
+const HORIZON := Color("5d6f96")  # city haze; the fog uses it too, so the floor melts into it
+const EARTH := Color("24262c")  # dark pavement beyond the station
 
 var rng := RandomNumberGenerator.new()  # seeded, so the stage looks the same every load
 
@@ -71,7 +71,7 @@ func _world() -> WorldEnvironment:
 	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
 	environment.tonemap_agx_contrast = 1.3
 	# The web renderer's color buffer tops out near 1.0, so the glow threshold sits
-	# just below that: only emissive materials (eyes, embers) bleed light.
+	# just below that: only emissive materials (windows, lights, the stop marker) bleed light.
 	environment.glow_enabled = true
 	environment.glow_hdr_threshold = 0.85
 	environment.glow_intensity = 0.9

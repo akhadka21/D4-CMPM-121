@@ -9,8 +9,9 @@ deno task art:lts  uses Blender 4.5 LTS, for Intel Macs, which Blender 5 dropped
 deno task blender  opens art/dragon_kit.blend in the Blender app, to look around
 
 Every piece fills one 1x1 grid cell and is made by a builder function listed in
-PIECES (the dragon), PROPS (the passenger), or TILES (the ground). The starter's builders all use voxels(),
-but a builder can make any geometry: swap one out and the game picks it up by name.
+PIECES (the subway train), PROPS (the passenger), or TILES (the station floor and walls).
+The builders all use voxels(), but a builder can make any geometry: swap one out and
+the game picks it up by name.
 
 Conventions the game relies on (Blender coordinates, Z up):
   - A cell spans x and y from -0.5 to 0.5. +Y is the direction of travel.
@@ -45,7 +46,7 @@ ART = Path(__file__).resolve().parent.parent / "art"
 GLB = ART / "dragon_kit.glb"
 BLEND = ART / "dragon_kit.blend"
 
-VOXELS = 4  # voxels per cell edge
+VOXELS = 8  # voxels per cell edge: fine enough for windows and headlights
 
 MATERIALS = []  # every material, in order; a face's material_index points into this list
 PALETTE = {}  # voxel character -> index in MATERIALS; filled in by make_materials()
@@ -87,20 +88,28 @@ def srgb(hex_code):
 
 
 def make_materials():
-    """One material per voxel character. Runs after reset_scene(), which would erase them."""
+    """One material per voxel character. Runs after reset_scene(), which would erase them.
+    The windows, headlights, tail lights, and the passenger's marker are emissive: glTF keeps
+    Emission Color and Strength (KHR_materials_emissive_strength), and the stage's glow
+    makes them bloom in the game."""
     PALETTE.update({
-        "#": pbr_material("Scales", "#2f9e5b", metallic=0.2, roughness=0.45),
-        "*": pbr_material("Gold", "#f2bf3a", metallic=1.0, roughness=0.3),
-        "e": pbr_material("Eye", "#ffb22e", emission="#ffa21a", strength=4.0),
-        "o": pbr_material("Ember", "#ff6a1a", emission="#ff4a08", strength=3.0),
-        "s": pbr_material("Stone", "#9e9883", roughness=0.85),
-        "t": pbr_material("Moss", "#6f8558", roughness=0.9),
-        "w": pbr_material("Brick", "#6b4d3d", roughness=0.9),
+        # the train
+        "#": pbr_material("Steel", "#c9ced4", metallic=0.7, roughness=0.3),
+        "u": pbr_material("Roof", "#7d848c", metallic=0.5, roughness=0.5),
+        "r": pbr_material("Line stripe", "#d93b2b", roughness=0.4),
+        "g": pbr_material("Window", "#ffd98a", emission="#ffcf73", strength=2.5),
+        "e": pbr_material("Headlight", "#fff6d8", emission="#fff1c2", strength=6.0),
+        "o": pbr_material("Tail light", "#ff3b2e", emission="#ff2a1a", strength=4.0),
+        "k": pbr_material("Undercarriage", "#25272b", roughness=0.8),
         # the passenger
         "p": pbr_material("Coat", "#2a9d8f", roughness=0.7),
-        "k": pbr_material("Trousers", "#25272b", roughness=0.8),
         "f": pbr_material("Skin", "#e2b48c", roughness=0.8),
         "m": pbr_material("Stop marker", "#ffd23f", emission="#ffc61a", strength=2.0),
+        # the station
+        "c": pbr_material("Concrete", "#5a5d63", roughness=0.9),
+        "j": pbr_material("Grit", "#4b4e54", roughness=0.95),
+        "y": pbr_material("Subway tile", "#e9e4d4", roughness=0.25),
+        "b": pbr_material("Line band", "#1f5fae", roughness=0.4),
     })
 
 
@@ -128,101 +137,158 @@ def voxels(bm, layers, below_ground=0):
                     face.material_index = PALETTE[char]
 
 
+# The train is drawn from a top-down shape: shape(column, row) says what each column of
+# voxels is (None for empty), and car_layers() stacks it into layers from the ground up.
+# Columns run left to right (-X to +X); row 0 is the front (+Y), row 7 the back.
+#   "gang"  the narrow gangway at an opening, so cars read as coupled, not fused
+#   "side"  the car's outer wall, where the windows go
+#   "core"  the inside of the car
+#   "nose"  / "rear"  the closed ends of the locomotive and the last car
+
+
+def car_layers(shape, char_at=None):
+    """Six layers of a subway car from shape. char_at(column, row, z, kind) can override
+    a voxel (headlights, windshield); it returns None to keep the default."""
+    layers = []
+    for z in range(6):
+        rows = []
+        for row in range(VOXELS):
+            line = ""
+            for column in range(VOXELS):
+                kind = shape(column, row)
+                char = default_car_char(kind, z, column, row)
+                if char_at and kind:
+                    char = char_at(column, row, z, kind) or char
+                line += char
+            rows.append(line)
+        layers.append("\n".join(rows))
+    return layers
+
+
+def default_car_char(kind, z, column, row):
+    if kind is None:
+        return "."
+    if kind == "gang":  # dark rubber bellows between cars, under the roofline
+        return "k" if 1 <= z <= 4 else "."
+    if z == 0:  # bogies under the car, set in from its sides
+        return "k" if kind == "core" else "."
+    if z == 2:
+        return "r"  # the line's color stripe, all the way round
+    if z == 3 and kind == "side":
+        return "#" if (column + row) % 3 == 0 else "g"  # window, window, pillar
+    if z == 5:
+        return "u" if kind == "core" else "."  # the roof, a step in from the sides
+    return "#"
+
+
+def straight_shape(column, row):
+    if row in (0, VOXELS - 1):
+        return "gang" if 2 <= column <= 5 else None
+    if column in (1, 6):
+        return "side"
+    return "core" if 2 <= column <= 5 else None
+
+
+def turn_shape(column, row):
+    """A quarter ring around the cell's back-right corner, so it opens to the back and to
+    the right side (Kit.OPENINGS), the same width as a straight car."""
+    distance = ((VOXELS - column - 0.5) ** 2 + (VOXELS - row - 0.5) ** 2) ** 0.5
+    if row == VOXELS - 1 or column == VOXELS - 1:  # at an opening: gangway width
+        return "gang" if 2 <= distance <= 6 else None
+    if distance < 1 or distance > 7:
+        return None
+    return "side" if distance < 2 or distance > 6 else "core"
+
+
 def build_head(bm):
-    voxels(bm, ["""
-        .##.
-        ####
-        ####
-        .##.
-        """, """
-        ....
-        e##e
-        .##.
-        .##.
-        """, """
-        ....
-        ....
-        *..*
-        ....
-        """])
+    """The locomotive: opens at the back, a nose with headlights and a windshield in front."""
+    def shape(column, row):
+        if row == 0:
+            return "nose" if 1 <= column <= 6 else None
+        return straight_shape(column, row)
+
+    def char_at(column, row, z, kind):
+        if kind == "nose":
+            if z == 2:
+                return "e" if column in (1, 6) else "r"
+            return "#" if z <= 3 else "."  # the nose is lower than the cab: a sloped front
+        if row == 1 and kind == "core" and z in (3, 4):
+            return "g"  # the windshield
+        return None
+
+    voxels(bm, car_layers(shape, char_at))
 
 
 def build_straight(bm):
-    voxels(bm, ["""
-        .##.
-        .##.
-        .##.
-        .##.
-        """, """
-        ....
-        .*..
-        ....
-        .*..
-        """])
+    voxels(bm, car_layers(straight_shape))
 
 
 def build_turn(bm):
-    voxels(bm, ["""
-        ....
-        .###
-        .###
-        .##.
-        """])
+    voxels(bm, car_layers(turn_shape))
 
 
 def build_tail(bm):
-    voxels(bm, ["""
-        .##.
-        .##.
-        ..#.
-        ..o.
-        """])
+    """The last car: opens at the front, with red tail lights on its closed back."""
+    def shape(column, row):
+        if row == VOXELS - 1:
+            return "rear" if 1 <= column <= 6 else None
+        return straight_shape(column, row)
+
+    def char_at(column, row, z, kind):
+        if kind == "rear":
+            if z == 2:
+                return "o" if column in (1, 6) else "r"
+            return "#" if 1 <= z <= 4 else "."
+        return None
+
+    voxels(bm, car_layers(shape, char_at))
 
 
 def build_passenger(bm):
     """Someone waiting for the train: a small figure on a glowing stop marker."""
-    voxels(bm, ["""
-        .mm.
-        m..m
-        m..m
-        .mm.
-        """, """
-        ....
-        .kk.
-        .kk.
-        ....
-        """, """
-        ....
-        .pp.
-        .pp.
-        ....
-        """, """
-        ....
-        .ff.
-        .ff.
-        ....
-        """])
+    def figure(column, row, z):
+        center = abs(column - 3.5) + abs(row - 3.5)
+        if z == 0:  # the marker: a glowing ring on the ground
+            ring = ((column - 3.5) ** 2 + (row - 3.5) ** 2) ** 0.5
+            return "m" if 2 <= ring <= 3.6 else "."
+        if column not in (3, 4) and not (z in (3, 4, 5) and column in (2, 5) and row in (3, 4)):
+            return "."
+        if row not in (3, 4):
+            return "."
+        if z in (1, 2):
+            return "k"  # legs
+        if z in (3, 4, 5):
+            return "p"  # coat, with arms at its sides
+        if z == 6:
+            return "f"  # head
+        if z == 7:
+            return "k" if center < 2 else "."  # hair
+        return "."
+
+    voxels(bm, [
+        "\n".join("".join(figure(c, r, z) for c in range(VOXELS)) for r in range(VOXELS))
+        for z in range(8)
+    ])
 
 
 def build_floor(bm):
-    voxels(bm, ["""
-        ssst
-        stss
-        ssss
-        tsss
-        """], below_ground=1)
+    """Station concrete, with a little grit so a big floor is not perfectly flat."""
+    rows = []
+    for row in range(VOXELS):
+        rows.append("".join("j" if (column * 3 + row * 5) % 11 == 0 else "c"
+                            for column in range(VOXELS)))
+    voxels(bm, ["\n".join(rows)], below_ground=1)
 
 
 def build_wall(bm):
-    voxels(bm, ["""
-        wwww
-        wwww
-        wwww
-        wwww
-        """] * 3)
+    """A station wall: white subway tile with a band of the line's color."""
+    def layer(char):
+        return "\n".join([char * VOXELS] * VOXELS)
+
+    voxels(bm, [layer("b"), layer("y"), layer("y"), layer("b"), layer("y"), layer("y")])
 
 
-PIECES = {  # the dragon kit; the game finds each mesh by these names
+PIECES = {  # the train kit; the game finds each mesh by these names (core/kit.gd's Kit.Piece)
     "head": build_head,
     "straight": build_straight,
     "turn": build_turn,
