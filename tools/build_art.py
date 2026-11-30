@@ -9,7 +9,7 @@ deno task art:lts  uses Blender 4.5 LTS, for Intel Macs, which Blender 5 dropped
 deno task blender  opens art/dragon_kit.blend in the Blender app, to look around
 
 Every piece fills one 1x1 grid cell and is made by a builder function listed in
-PIECES (the dragon) or TILES (the ground). The starter's builders all use voxels(),
+PIECES (the dragon), PROPS (the passenger), or TILES (the ground). The starter's builders all use voxels(),
 but a builder can make any geometry: swap one out and the game picks it up by name.
 
 Conventions the game relies on (Blender coordinates, Z up):
@@ -96,6 +96,11 @@ def make_materials():
         "s": pbr_material("Stone", "#9e9883", roughness=0.85),
         "t": pbr_material("Moss", "#6f8558", roughness=0.9),
         "w": pbr_material("Brick", "#6b4d3d", roughness=0.9),
+        # the passenger
+        "p": pbr_material("Coat", "#2a9d8f", roughness=0.7),
+        "k": pbr_material("Trousers", "#25272b", roughness=0.8),
+        "f": pbr_material("Skin", "#e2b48c", roughness=0.8),
+        "m": pbr_material("Stop marker", "#ffd23f", emission="#ffc61a", strength=2.0),
     })
 
 
@@ -174,6 +179,31 @@ def build_tail(bm):
         """])
 
 
+def build_passenger(bm):
+    """Someone waiting for the train: a small figure on a glowing stop marker."""
+    voxels(bm, ["""
+        .mm.
+        m..m
+        m..m
+        .mm.
+        """, """
+        ....
+        .kk.
+        .kk.
+        ....
+        """, """
+        ....
+        .pp.
+        .pp.
+        ....
+        """, """
+        ....
+        .ff.
+        .ff.
+        ....
+        """])
+
+
 def build_floor(bm):
     voxels(bm, ["""
         ssst
@@ -197,6 +227,9 @@ PIECES = {  # the dragon kit; the game finds each mesh by these names
     "straight": build_straight,
     "turn": build_turn,
     "tail": build_tail,
+}
+PROPS = {  # things the rules put on the board; the game finds them by name too
+    "passenger": build_passenger,
 }
 TILES = {  # one entry per kind in core/board.gd's TILES; a new kind is one builder and one line
     "floor": build_floor,
@@ -237,7 +270,7 @@ def lay_out_kit(scene):
     """One row per registry, so a GLB viewer shows a tidy catalog instead of every piece
     stacked on the origin. Each mesh is still modeled around its own cell's center."""
     spacing = 1.5
-    for row, registry in enumerate([PIECES, TILES]):
+    for row, registry in enumerate([PIECES, PROPS, TILES]):
         for column, (name, build) in enumerate(registry.items()):
             make_object(scene, name, build, location=(column * spacing, -row * spacing, 0))
 

@@ -8,6 +8,7 @@ var size: Vector2i
 var body: Array[Vector2i] = []  # head first
 var heading := Vector2i.RIGHT
 var _turns: Array[Vector2i] = []  # turns wait here until the next tick (Command)
+var _growth := 0  # segments still owed: each tick that pays one keeps the last segment
 
 
 func _init(grid_size: Vector2i, length := 4) -> void:
@@ -27,6 +28,11 @@ func turn(direction: Vector2i) -> void:
 	_turns.append(direction)
 
 
+## Add segments to the end of the body, one per tick from the next tick on.
+func grow(segments: int) -> void:
+	_growth += segments
+
+
 ## Advance one cell, taking the next queued turn first. Wrapping around the grid is a
 ## placeholder: once Session ends the run at solid tiles, the dragon never reaches an edge.
 func tick() -> void:
@@ -34,4 +40,7 @@ func tick() -> void:
 		heading = _turns.pop_front()
 	var head := body[0] + heading
 	body.push_front(Vector2i(posmod(head.x, size.x), posmod(head.y, size.y)))
-	body.pop_back()
+	if _growth > 0:
+		_growth -= 1  # the last segment stays put, so the body is one longer
+	else:
+		body.pop_back()
