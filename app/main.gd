@@ -11,13 +11,16 @@ const DIRECTIONS := {
 	"ui_left": Vector2i.LEFT,
 	"ui_right": Vector2i.RIGHT,
 }
+const START_TEXT := "Arrow keys to depart"
+const OVER_TEXT := "Derailed!\n%d %s carried\n\nSpace or Enter to ride again"
 
-var session := Session.new(GRID, randi())  # a new seed each run: passengers wait in new places
+var session: Session
 var meshes := {}  # kit piece name -> Mesh, shared by everything that shows it (Flyweight)
 var segments: Array[MeshInstance3D] = []
 var passenger := MeshInstance3D.new()
 var camera := Camera3D.new()
 var score_label := Label.new()
+var message := Label.new()
 var _clock := 0.0
 var _time := 0.0  # for the waiting passenger's bob
 
@@ -28,14 +31,19 @@ func _ready() -> void:
 	_build_hud()
 	passenger.mesh = meshes.get("passenger")
 	add_child(passenger)
-	_draw_dragon()
+	_new_session()
 
 
 ## Input arrives as events, so even a tap shorter than one frame is never missed.
 func _unhandled_input(event: InputEvent) -> void:
+	if session.over:
+		if event.is_action_pressed("ui_accept"):
+			_new_session()
+		return
 	for action in DIRECTIONS:
 		if event.is_action_pressed(action):
-			session.dragon.turn(DIRECTIONS[action])
+			session.turn(DIRECTIONS[action])
+			message.visible = false
 
 
 func _process(delta: float) -> void:
@@ -44,37 +52,58 @@ func _process(delta: float) -> void:
 	while _clock >= TICK_SECONDS:
 		_clock -= TICK_SECONDS
 		session.tick()
-		_draw_dragon()
+		_draw()
 	passenger.position.y = 0.04 * sin(_time * 4.0)  # a small hop: someone waving the train down
 	_follow(delta)
 
 
+## A fresh run on the same board; the seed changes so passengers wait in new places.
+func _new_session() -> void:
+	session = Session.new(GRID, randi())
+	session.derailed.connect(_on_derailed)
+	_clock = 0.0
+	message.text = START_TEXT
+	message.visible = true
+	camera.position = _center(session.dragon.body[0]) + CAMERA_OFFSET
+	_draw()
+
+
+func _on_derailed() -> void:
+	message.text = OVER_TEXT % [session.score, "passenger" if session.score == 1 else "passengers"]
+	message.visible = true
+
+
 ## Sky, light, and tiles live in app/stage.gd; the camera follows the head.
 func _build_stage() -> void:
-	add_child(Stage.new(session.board.tiles, meshes))
+	add_child(Stage.new(Board.bordered(GRID).tiles, meshes))
 	add_child(camera)
-	camera.position = _center(session.dragon.body[0]) + CAMERA_OFFSET
 
 
-## The score in a corner, over the 3D view.
+## The score in a corner and one message in the middle, over the 3D view.
 func _build_hud() -> void:
 	var hud := CanvasLayer.new()
 	add_child(hud)
-	score_label.add_theme_font_size_override("font_size", 28)
-	score_label.add_theme_constant_override("outline_size", 8)
-	score_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	for label in [score_label, message]:
+		label.add_theme_font_size_override("font_size", 28)
+		label.add_theme_constant_override("outline_size", 8)
+		label.add_theme_color_override("font_outline_color", Color.BLACK)
+		hud.add_child(label)
 	score_label.position = Vector2(20, 12)
-	hud.add_child(score_label)
+	message.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	message.offset_bottom = -40  # low on the screen, so the train stays in view
+	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	message.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	message.add_theme_font_size_override("font_size", 40)
 
 
-## Ease toward the head each frame, so the camera glides while the dragon steps.
+## Ease toward the head each frame, so the camera glides while the train steps.
 func _follow(delta: float) -> void:
 	var target := _center(session.dragon.body[0]) + CAMERA_OFFSET
 	camera.position = camera.position.lerp(target, 1 - exp(-3 * delta))
 	camera.look_at(camera.position - CAMERA_OFFSET)
 
 
-func _draw_dragon() -> void:
+func _draw() -> void:
 	score_label.text = "Passengers: %d" % session.score
 	passenger.visible = session.passenger != Session.NO_PASSENGER
 	passenger.position = _center(session.passenger)
@@ -89,10 +118,20 @@ func _draw_dragon() -> void:
 		segment.visible = i < body.size()
 		if not segment.visible:
 			continue
-		var cell := body[i]
 		segment.mesh = meshes[Kit.Piece.keys()[placed[i][0]].to_lower()]
-		segment.position = _center(cell)
-		segment.rotation.y = placed[i][1] * PI / 2
+		segment.position = _center(body[i])
+		segment.rotation = Vector3(0, placed[i][1] * PI / 2, 0)
+	if session.over:
+		_derail()
+
+
+## The crash, drawn: the locomotive jumps the track and tips over, and the first cars
+## lurch after it.
+func _derail() -> void:
+	for i in mini(3, session.dragon.body.size()):
+		var tip := 0.6 / (i + 1)
+		segments[i].rotation.z += tip if i % 2 == 0 else -tip
+		segments[i].position.y += 0.15 / (i + 1)
 
 
 func _center(cell: Vector2i) -> Vector3:

@@ -1,9 +1,17 @@
 extends "res://tests/test_case.gd"
 
 
-## A session heading right from the middle of a 10x10 board, with a fixed seed.
+## A session already under way, heading right from the middle of a 10x10 board.
 func _running(grid := Vector2i(10, 10)) -> Session:
-	return Session.new(grid, 7)
+	var session := Session.new(grid, 7)
+	session.turn(Vector2i.RIGHT)  # same as the heading: starts the run, changes nothing
+	return session
+
+
+## Lay the train out by hand (head first) to set up a collision.
+func _shape(session: Session, cells: Array[Vector2i], heading: Vector2i) -> void:
+	session.dragon.body = cells
+	session.dragon.heading = heading
 
 
 func test_a_tick_moves_the_dragon_head() -> void:
@@ -83,10 +91,83 @@ func test_a_full_board_has_no_passenger() -> void:
 	assert_eq(session.passenger, Session.NO_PASSENGER)
 
 
-func test_the_session_reports_pickups() -> void:
+# --- Step 2: a run that starts and ends ----------------------------------------------
+
+
+func test_nothing_moves_until_the_first_arrow_key() -> void:
+	var session := Session.new(Vector2i(10, 10))
+	var before := session.dragon.body.duplicate()
+	for i in 5:
+		session.tick()
+	assert_eq(session.dragon.body, before)
+	session.turn(Vector2i.UP)
+	session.tick()
+	assert_eq(session.dragon.body[0], before[0] + Vector2i.UP)
+
+
+func test_hitting_a_wall_ends_the_run() -> void:
+	var session := _running()  # head at (5, 5); the wall is the column x = 9
+	for i in 3:
+		session.tick()
+	assert_true(not session.over)
+	session.tick()
+	assert_true(session.over)
+
+
+func test_nothing_moves_after_the_run_ends() -> void:
+	var session := _running()
+	for i in 4:
+		session.tick()
+	var crashed := session.dragon.body.duplicate()
+	session.turn(Vector2i.UP)
+	session.tick()
+	assert_eq(session.dragon.body, crashed)
+
+
+func test_running_into_its_own_cars_ends_the_run() -> void:
+	var session := _running()
+	# A hook: the head at (5, 5) came from (6, 5); turning down meets the car at (5, 6).
+	var hook: Array[Vector2i] = [
+		Vector2i(5, 5),
+		Vector2i(6, 5),
+		Vector2i(6, 6),
+		Vector2i(5, 6),
+		Vector2i(4, 6),
+		Vector2i(3, 6),
+	]
+	_shape(session, hook, Vector2i.LEFT)
+	session.turn(Vector2i.DOWN)
+	session.tick()
+	assert_true(session.over)
+
+
+func test_chasing_the_last_car_into_the_cell_it_leaves_is_safe() -> void:
+	var session := _running()
+	# A ring of four: turning down moves the head into the last car's cell as it leaves.
+	var ring: Array[Vector2i] = [Vector2i(5, 5), Vector2i(6, 5), Vector2i(6, 6), Vector2i(5, 6)]
+	_shape(session, ring, Vector2i.LEFT)
+	session.turn(Vector2i.DOWN)
+	session.tick()
+	assert_true(not session.over)
+	assert_eq(session.dragon.body[0], Vector2i(5, 6))
+
+
+func test_chasing_the_last_car_while_it_grows_is_a_crash() -> void:
+	var session := _running()
+	var ring: Array[Vector2i] = [Vector2i(5, 5), Vector2i(6, 5), Vector2i(6, 6), Vector2i(5, 6)]
+	_shape(session, ring, Vector2i.LEFT)
+	session.dragon.grow(1)  # the last car stays this tick, so its cell is taken
+	session.turn(Vector2i.DOWN)
+	session.tick()
+	assert_true(session.over)
+
+
+func test_the_session_reports_pickups_and_crashes() -> void:
 	var session := _running()
 	var heard := []
 	session.boarded.connect(func(cell): heard.append(cell))
+	session.derailed.connect(func(): heard.append("derailed"))
 	session.passenger = Vector2i(6, 5)
-	session.tick()
-	assert_eq(heard, [Vector2i(6, 5)])
+	for i in 4:
+		session.tick()
+	assert_eq(heard, [Vector2i(6, 5), "derailed"])

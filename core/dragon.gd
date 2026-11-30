@@ -1,4 +1,5 @@
-## The dragon's rules on the grid: no Nodes, no engine callbacks, testable headless.
+## The train's movement on the grid: no Nodes, no engine callbacks, testable headless.
+## (The class keeps the starter's name, Dragon; DESIGN.md maps "train" to it.)
 class_name Dragon
 extends RefCounted
 
@@ -8,7 +9,7 @@ var size: Vector2i
 var body: Array[Vector2i] = []  # head first
 var heading := Vector2i.RIGHT
 var _turns: Array[Vector2i] = []  # turns wait here until the next tick (Command)
-var _growth := 0  # segments still owed: each tick that pays one keeps the last segment
+var _growth := 0  # cars still owed: each tick that pays one keeps the last car
 
 
 func _init(grid_size: Vector2i, length := 4) -> void:
@@ -28,19 +29,18 @@ func turn(direction: Vector2i) -> void:
 	_turns.append(direction)
 
 
-## Add segments to the end of the body, one per tick from the next tick on.
-func grow(segments: int) -> void:
-	_growth += segments
+## Add cars to the end of the train, one per tick from the next tick on.
+func grow(cars: int) -> void:
+	_growth += cars
 
 
-## Advance one cell, taking the next queued turn first. Wrapping around the grid is a
-## placeholder: once Session ends the run at solid tiles, the dragon never reaches an edge.
+## Advance one cell, taking the next queued turn first. No wrap-around: Session ends the
+## run when the head reaches a solid tile, so the train never needs to leave the board.
 func tick() -> void:
 	if not _turns.is_empty():
 		heading = _turns.pop_front()
-	var head := body[0] + heading
-	body.push_front(Vector2i(posmod(head.x, size.x), posmod(head.y, size.y)))
+	body.push_front(body[0] + heading)
 	if _growth > 0:
-		_growth -= 1  # the last segment stays put, so the body is one longer
+		_growth -= 1  # the last car stays put, so the train is one car longer
 	else:
 		body.pop_back()

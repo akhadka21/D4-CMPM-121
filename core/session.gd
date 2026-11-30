@@ -6,6 +6,8 @@ extends RefCounted
 
 ## A passenger was picked up at this cell (the score has already gone up).
 signal boarded(cell: Vector2i)
+## The train derailed: the run is over and the score is final.
+signal derailed
 
 const CARS_PER_PASSENGER := 1
 const NO_PASSENGER := Vector2i(-1, -1)  # every free cell is full of train: nowhere to wait
@@ -14,6 +16,8 @@ var board: Board
 var dragon: Dragon
 var passenger := NO_PASSENGER  # the cell where the next passenger waits
 var score := 0  # passengers picked up this run
+var started := false  # nothing moves until the first arrow key
+var over := false  # set by a crash; tick() does nothing after it
 var rng := RandomNumberGenerator.new()
 
 
@@ -26,11 +30,26 @@ func _init(grid_size: Vector2i, rng_seed := 0) -> void:
 	place_passenger()
 
 
-## One step of the rules: move, then pick up. TODO (step 2): collisions with the train's
-## own cars and with solid tiles (board.is_solid).
+## Steer the train. The first call also starts the run, even if the train is already
+## heading that way.
+func turn(direction: Vector2i) -> void:
+	if over:
+		return
+	started = true
+	dragon.turn(direction)
+
+
+## One step of the rules: move, then crash or pick up. A cell the last car is leaving
+## this tick is safe, because Dragon.tick has already moved that car on.
 func tick() -> void:
+	if not started or over:
+		return
 	dragon.tick()
 	var head := dragon.body[0]
+	if board.is_solid(head) or head in dragon.body.slice(1):
+		over = true
+		derailed.emit()
+		return
 	if head == passenger:
 		score += 1
 		dragon.grow(CARS_PER_PASSENGER)
