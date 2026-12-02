@@ -3,7 +3,7 @@
 extends Node3D
 
 const GRID := Vector2i(20, 20)  # small enough that the walls and your own cars matter
-const TICK_SECONDS := 0.12
+const TICK_SECONDS := 0.15
 const CAMERA_OFFSET := Vector3(0, 7.5, 5.5)  # above and behind the head, close enough to see cars
 const DIRECTIONS := {
 	"ui_up": Vector2i.UP,
