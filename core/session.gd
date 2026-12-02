@@ -46,7 +46,8 @@ func tick() -> void:
 		return
 	dragon.tick()
 	var head := dragon.body[0]
-	if board.is_solid(head) or head in dragon.body.slice(1):
+	var next := dragon.next_cell()
+	if board.is_solid(next) or head in dragon.body.slice(1):
 		over = true
 		derailed.emit()
 		return
