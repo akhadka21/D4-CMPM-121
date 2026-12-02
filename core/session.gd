@@ -7,7 +7,12 @@ extends RefCounted
 ## A passenger was picked up at this cell (the score has already gone up).
 signal boarded(cell: Vector2i)
 ## The train derailed: the run is over and the score is final.
+
 signal derailed
+
+signal chuff_noise
+signal whistle_noise
+signal crash_noise
 
 const CARS_PER_PASSENGER := 1
 const NO_PASSENGER := Vector2i(-1, -1)  # every free cell is full of train: nowhere to wait
@@ -35,9 +40,10 @@ func _init(grid_size: Vector2i, rng_seed := 0) -> void:
 func turn(direction: Vector2i) -> void:
 	if over:
 		return
-	started = true
+	if not started:
+		started = true
+		chuff_noise.emit()
 	dragon.turn(direction)
-
 
 ## One step of the rules: move, then crash or pick up. A cell the last car is leaving
 ## this tick is safe, because Dragon.tick has already moved that car on.
@@ -50,12 +56,14 @@ func tick() -> void:
 	if board.is_solid(next) or head in dragon.body.slice(1):
 		over = true
 		derailed.emit()
+		crash_noise.emit()
 		return
 	if head == passenger:
 		score += 1
 		dragon.grow(CARS_PER_PASSENGER)
 		place_passenger()
 		boarded.emit(head)
+		whistle_noise.emit()
 
 
 ## Put the next passenger on a random free cell: open floor with no train on it.
