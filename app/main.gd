@@ -34,7 +34,7 @@ func _ready() -> void:
 	_build_hud()
 	passenger.mesh = meshes.get("passenger")
 	add_child(passenger)
-	_build_sounds()	
+	_build_sounds()
 	_new_session()
 
 
@@ -62,14 +62,13 @@ func _process(delta: float) -> void:
 
 
 ## A fresh run on the same board; the seed changes so passengers wait in new places.
-func _new_session() -> void:	
-
+func _new_session() -> void:
 	session = Session.new(GRID, randi())
 	session.derailed.connect(_on_derailed)
-	session.chuff_noise.connect(_start_train_sound)   
-	session.whistle_noise.connect(train_whistle.play)  
-	session.crash_noise.connect(train_crash.play)  
-	train_chuff.stop() 
+	session.chuff_noise.connect(_start_train_sound)
+	session.whistle_noise.connect(train_whistle.play)
+	session.crash_noise.connect(train_crash.play)
+	train_chuff.stop()
 	_clock = 0.0
 	message.text = START_TEXT
 	message.visible = true
@@ -88,11 +87,12 @@ func _build_stage() -> void:
 	add_child(Stage.new(Board.bordered(GRID).tiles, meshes))
 	add_child(camera)
 
+
 func _build_sounds() -> void:
 	var stream: AudioStreamWAV = load("res://sfx/train_chuff.wav")
 	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	stream.loop_begin = 0
-	stream.loop_end = int(stream.get_length() * stream.mix_rate) 
+	stream.loop_end = int(stream.get_length() * stream.mix_rate)
 	train_chuff.stream = stream
 	train_chuff.volume_db = -30
 	add_child(train_chuff)
@@ -101,7 +101,7 @@ func _build_sounds() -> void:
 	train_whistle.stream = streamWhistle
 	train_whistle.volume_db = -20
 	train_whistle.max_polyphony = 4
-	train_whistle.pitch_scale= 2
+	train_whistle.pitch_scale = 2
 	add_child(train_whistle)
 
 	var streamCrash: AudioStreamWAV = load("res://sfx/train_crash.wav")
@@ -109,7 +109,7 @@ func _build_sounds() -> void:
 	add_child(train_crash)
 
 
-func _start_train_sound()-> void:
+func _start_train_sound() -> void:
 	if not train_chuff.playing:
 		train_chuff.play()
 
